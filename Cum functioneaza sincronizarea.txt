@@ -1,0 +1,70 @@
+CUM FUNCȚIONEAZĂ SINCRONIZAREA SUBTITRĂRII
+(subtitrare_vimeo.py)
+
+Sunt două lucruri separate care se combină.
+
+
+1. SCRIPTUL ȘTIE MEREU LA CE SECUNDĂ E FILMUL
+
+Scriptul vechi (subtitrare.py) pornea un cronometru când apăsai START. Mergea
+cât timp nu atingeai filmul, dar la pauză sau derulare cronometrul nu mai
+corespundea cu filmul.
+
+Cel nou nu cronometrează filmul de la început, ci întreabă Windows. Când redai
+ceva în Chrome, browserul îi spune sistemului titlul, poziția și dacă e pe
+pauză. Sunt datele folosite de panoul media din Windows, cel cu butoanele
+Play/Pauză. Scriptul le citește de câteva ori pe secundă, iar între citiri
+calculează poziția după ceas și viteza de redare.
+
+De aceea nu contează de unde pornești: dacă Chrome spune 13:46, scriptul caută
+direct replica de la 13:46.
+
+
+2. DECALAJUL DINTRE SUBTITRARE ȘI FILM
+
+Decalajul e același în tot filmul, deci ajunge un singur număr.
+
+Ca să fie aflat, au fost redate patru porțiuni din film (aproximativ la minutele
+10, 40, 67 și 93) și s-a măsurat volumul sunetului pe frecvențele vocii, de zeci
+de ori pe secundă. A ieșit un fel de hartă cu "aici se vorbește, aici e liniște".
+
+SRT-ul e și el o astfel de hartă: replică sau pauză. Cele două hărți au fost
+suprapuse și mutate una față de alta, din 0,1 în 0,1 secunde, până s-au potrivit
+cel mai bine. Potrivirea a ieșit la 0,7-0,9 secunde în toate cele patru zone,
+iar începuturile clare de replică indicau cam 1 secundă. Valoarea aleasă: 0,9.
+
+Nu a fost nevoie să se înțeleagă ce spun actorii, doar CÂND vorbesc.
+
+Măsurarea a fost făcută o singură dată, separat. Scriptul nu ascultă filmul,
+ci folosește valoarea 0,9 găsită atunci.
+
+
+3. LA FINAL, TOTUL E O SCĂDERE
+
+    secunda din film - 0,9 = secunda din subtitrare
+
+La 13:46 în film, scriptul afișează replica de la 13:45,1 din SRT. Calculul se
+reface de aproximativ 20 de ori pe secundă, așa că subtitrarea ține pasul și
+când derulezi.
+
+
+PENTRU ALT FILM
+
+Valoarea 0,9 e măsurată doar pentru "Wait Until Dark" de pe Vimeo, cu fișierul
+SRT din acest folder. Pentru alt film:
+
+  1. Pornești filmul în Chrome.
+  2. Alegi fișierul cu butonul "Altă subtitrare...".
+  3. Potrivești decalajul din butoane sau din taste:
+       Ctrl+F8 = subtitrarea apare cu 0,2 secunde mai devreme
+       Ctrl+F9 = subtitrarea apare cu 0,2 secunde mai târziu
+
+Corecția se salvează separat pentru fiecare fișier SRT.
+
+
+LIMITA METODEI
+
+Un singur număr ajunge doar dacă subtitrarea e făcută pentru aceeași versiune a
+filmului. Dacă o subtitrare e bună la început, dar rămâne tot mai mult în urmă
+spre final, are altă viteză (de exemplu 25 de cadre pe secundă în loc de 23,976).
+Atunci ar trebui corectată și viteza, ceea ce scriptul nu face acum.
