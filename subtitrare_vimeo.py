@@ -30,9 +30,12 @@ BROWSERS = ("chrome.exe", "msedge.exe", "brave.exe")
 DEFAULT_CONFIG = {
     "srt": "www-titrari-ro-110308-Wait_Until_Dark_(1967)-23_976_FPS.srt",
     "film": "Wait Until Dark",  # titlul filmului, asa cum apare in Chrome
+    "durata": 0,                # durata in secunde; 0 = filmul e recunoscut doar dupa titlu
     # Secunde adaugate la timpii din fiecare SRT. 0.9 = masurat pe filmul de pe Vimeo,
     # acelasi decalaj la inceputul, mijlocul si finalul filmului.
     "decalaje": {"www-titrari-ro-110308-Wait_Until_Dark_(1967)-23_976_FPS.srt": 0.9},
+    # Pentru filme cu scene taiate: liste [secunda din SRT, decalaj de acolo inainte].
+    "taieturi": {},
     "marime": 100,              # marimea textului, in procente
 }
 STEP = 0.2
@@ -69,6 +72,18 @@ def load_srt(path):
     if not cues:
         raise ValueError("fișierul nu conține replici SRT valide")
     return sorted(cues)
+
+
+def shift_cues(cues, segments):
+    """Muta replicile dupa montajul filmului; se adauga peste corectia manuala."""
+    shifted = []
+    for start, end, text, italic in cues:
+        delta = 0.0
+        for since, value in sorted(segments):
+            if start >= since:
+                delta = value
+        shifted.append((start + delta, end + delta, text, italic))
+    return sorted(shifted)
 
 
 # --------------------------------------------------- pozitia filmului (Windows)
@@ -120,12 +135,16 @@ class MediaReader(threading.Thread):
             except ValueError:
                 pass
 
-    def film(self, app, title):
-        """Sesiunea filmului cautat; cea care ruleaza are prioritate."""
+    def film(self, app, title, duration=0):
+        """Sesiunea filmului cautat; cea care ruleaza are prioritate.
+
+        Durata ajuta cand site-ul schimba titlul in timpul filmului (de ex. ok.ru
+        afiseaza pentru scurt timp "Реклама")."""
         if time.time() - self.received > 5:
             return None
         found = [s for s in self.sessions if app in (s["app"] or "").lower()
-                 and title.lower() in (s["title"] or "").lower()]
+                 and (title.lower() in (s["title"] or "").lower()
+                      or (duration and abs(s["end"] - duration) < 2))]
         return max(found, key=lambda s: (s["playing"], s["upd"]), default=None)
 
     @staticmethod
@@ -224,11 +243,12 @@ class Hotkeys(threading.Thread):
 
 
 class App:
-    def __init__(self, options):
+    def __init__(self, options, defaults=DEFAULT_CONFIG, config_file=CONFIG_FILE):
         self.options = options
-        self.config = dict(DEFAULT_CONFIG)
+        self.config_file = config_file
+        self.config = dict(defaults)
         try:
-            self.config.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+            self.config.update(json.loads(config_file.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             pass
         self.cues, self.starts = [], []
@@ -316,7 +336,7 @@ class App:
         return self.config["decalaje"].get(self.srt.name, 0.0)
 
     def save(self):
-        CONFIG_FILE.write_text(json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.config_file.write_text(json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def show_offset(self):
         self.offset_text.set(f"Corecție: {self.offset:+.1f} s".replace(".", ","))
@@ -335,7 +355,7 @@ class App:
     def open_srt(self, path):
         self.srt = Path(path)
         try:
-            self.cues = load_srt(path)
+            self.cues = shift_cues(load_srt(path), self.config["taieturi"].get(self.srt.name, []))
             self.srt_text.set(f"{self.srt.name}  ({len(self.cues)} replici)")
         except (OSError, ValueError) as error:
             self.cues = []
@@ -353,6 +373,7 @@ class App:
             current = self.media.film(self.options.app, "")
             if current and current["title"]:
                 self.config["film"] = current["title"]
+                self.config["durata"] = current["end"]
             self.config["srt"] = str(self.srt)
             self.save()
 
@@ -366,14 +387,14 @@ class App:
     def tick(self):
         while self.hotkeys.pending:
             self.adjust(self.hotkeys.pending.pop(0))
-        session = self.media.film(self.options.app, self.config["film"])
+        session = self.media.film(self.options.app, self.config["film"], self.config["durata"])
         monitor = monitors()[0] if self.options.mereu else fullscreen_browser()
         text, italic = "", False
         if session:
             position = self.media.position(session)
             text, italic = self.cue_at(position - self.offset)
             p = int(position)
-            self.film_text.set(f"{session['title']} — {p // 3600}:{p // 60 % 60:02d}:{p % 60:02d}"
+            self.film_text.set(f"{self.config['film']} — {p // 3600}:{p // 60 % 60:02d}:{p % 60:02d}"
                                + ("" if session["playing"] else " (pauză)"))
             self.status.set("Subtitrarea este pe film" if monitor else "Gata. Pune filmul pe tot ecranul.")
         else:
@@ -393,7 +414,7 @@ class App:
         self.root.mainloop()
 
 
-if __name__ == "__main__":
+def main(defaults=DEFAULT_CONFIG, config_file=CONFIG_FILE):
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", default="chrome", help="aplicația care redă filmul")
     parser.add_argument("--mereu", action="store_true", help="arată subtitrarea și fără fullscreen")
@@ -402,4 +423,8 @@ if __name__ == "__main__":
         ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
     except OSError:
         pass
-    App(arguments).run()
+    App(arguments, defaults, config_file).run()
+
+
+if __name__ == "__main__":
+    main()
